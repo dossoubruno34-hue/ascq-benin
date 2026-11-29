@@ -308,11 +308,21 @@ export function adapterDonneesFicheVersPdf(type: string, raw: any): Record<strin
 
       return {
         departement: d.departement || r.departement || "",
-        zone_sanitaire: r.zone_sanitaire_nom || r.zone_sanitaire || "",
+        zone_sanitaire: d.zone_sanitaire_nom || d.zone_sanitaire || r.zone_sanitaire_nom || r.zone_sanitaire || "",
         commune: d.commune || r.commune || "",
         arrondissement: d.arrondissement || r.arrondissement || "",
         village: d.village || r.village || "",
-        semaine_num: d.semaine ? String(d.semaine) : r.semaine_epidemio ? String(r.semaine_epidemio) : (r.semaineNum ? String(r.semaineNum) : ""),
+        semaine_num: String(
+          d.semaine ??
+          d.semaine_num ??
+          d.semaine_epidemio ??
+          d.semaineNum ??
+          r.semaine_epidemio ??
+          r.semaine_num ??
+          r.semaineNum ??
+          r.semaine ??
+          ""
+        ),
         date_deb_j: debDate.j,
         date_deb_m: debDate.m,
         date_fin_j: finDate.j,

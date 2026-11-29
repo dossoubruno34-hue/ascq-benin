@@ -452,6 +452,7 @@ export default function NouveauRapportHebdoPage() {
               typeFiche="RAP"
               donnees={{
                 numero: successResult.numero_rapport,
+                semaine: semaine,
                 semaine_num: semaine,
                 annee: annee,
                 date_debut: dateDebut,
