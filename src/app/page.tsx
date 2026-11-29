@@ -51,7 +51,7 @@ export default async function HomePage() {
       supabase.from("utilisateurs").select("commune_id, poste, statut_compte, commune:commune_id (id, nom)").not("commune_id", "is", null),
       supabase.from("rapports_mensuels_ascq").select("menages_visites, personnes_touchees_total"),
       supabase.from("conseils_sante").select("*").eq("est_publie", true).order("created_at", { ascending: false }),
-      supabase.from("publications_facebook").select("id_facebook, message, permalink_url, created_time, fetched_at").order("created_time", { ascending: false }).limit(3),
+      supabase.from("publications_facebook").select("*").order("created_time", { ascending: false }).limit(3),
       supabase.rpc("obtenir_couverture_communale_ascq"),
     ]);
 

@@ -6,6 +6,7 @@ export interface PublicationFacebook {
   id_facebook: string;
   message: string;
   permalink_url: string;
+  image_url?: string | null;
   created_time: string;
   fetched_at?: string;
 }
@@ -84,6 +85,23 @@ export default function DernieresPublicationsFacebook({ publications }: Derniere
                   Facebook
                 </span>
               </div>
+
+              {/* Image annexée à la publication Facebook si disponible */}
+              {pub.image_url && (
+                <a
+                  href={pub.permalink_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="block overflow-hidden rounded-xl border border-slate-200/80 bg-slate-100"
+                >
+                  <img
+                    src={pub.image_url}
+                    alt="Aperçu de la publication Facebook"
+                    loading="lazy"
+                    className="w-full max-h-56 object-cover hover:scale-[1.01] transition-transform"
+                  />
+                </a>
+              )}
 
               {/* Texte brut avec 4 lignes max (line-clamp-4) et retours à la ligne conservés */}
               <p className="text-xs text-slate-700 whitespace-pre-line line-clamp-4 leading-relaxed break-words break-all">

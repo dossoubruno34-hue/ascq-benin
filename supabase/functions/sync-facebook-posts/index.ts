@@ -14,6 +14,25 @@ interface FacebookPost {
   message?: string;
   created_time: string;
   permalink_url?: string;
+  full_picture?: string;
+  attachments?: {
+    data?: Array<{
+      media?: {
+        image?: {
+          src?: string;
+        };
+      };
+      subattachments?: {
+        data?: Array<{
+          media?: {
+            image?: {
+              src?: string;
+            };
+          };
+        }>;
+      };
+    }>;
+  };
 }
 
 interface FacebookApiResponse {
@@ -226,12 +245,13 @@ Deno.serve(async (req) => {
     }
 
     // 5. Appel de l'API Graph Meta v25.0
-    // Teste d'abord /{pageId}/posts puis /me/posts puis /me/feed
+    // Teste d'abord /{pageId}/posts puis /me/posts puis /me/feed (avec image annexée)
+    const fieldsParam = "id,message,created_time,permalink_url,full_picture,attachments{media{image},subattachments{media{image}}}";
     const candidateEndpoints = [
-      `https://graph.facebook.com/${graphApiVersion}/${encodeURIComponent(pageId)}/posts?fields=id,message,created_time,permalink_url&limit=10`,
-      `https://graph.facebook.com/${graphApiVersion}/me/posts?fields=id,message,created_time,permalink_url&limit=10`,
-      `https://graph.facebook.com/${graphApiVersion}/${encodeURIComponent(pageId)}/feed?fields=id,message,created_time,permalink_url&limit=10`,
-      `https://graph.facebook.com/${graphApiVersion}/me/feed?fields=id,message,created_time,permalink_url&limit=10`
+      `https://graph.facebook.com/${graphApiVersion}/${encodeURIComponent(pageId)}/posts?fields=${encodeURIComponent(fieldsParam)}&limit=10`,
+      `https://graph.facebook.com/${graphApiVersion}/me/posts?fields=${encodeURIComponent(fieldsParam)}&limit=10`,
+      `https://graph.facebook.com/${graphApiVersion}/${encodeURIComponent(pageId)}/feed?fields=${encodeURIComponent(fieldsParam)}&limit=10`,
+      `https://graph.facebook.com/${graphApiVersion}/me/feed?fields=${encodeURIComponent(fieldsParam)}&limit=10`
     ];
 
     let lastErrorData: any = null;
@@ -303,9 +323,15 @@ Deno.serve(async (req) => {
       );
     }
 
-    // 6. Filtrage : ignorer les publications sans texte et garder les 3 plus récentes
+    // 6. Filtrage : garder les publications ayant un texte ou une image et conserver les 3 plus récentes
+    const extraireImageUrl = (p: FacebookPost): string | null =>
+      p.full_picture ||
+      p.attachments?.data?.[0]?.media?.image?.src ||
+      p.attachments?.data?.[0]?.subattachments?.data?.[0]?.media?.image?.src ||
+      null;
+
     const postsAvecTexte = successfulPosts.filter(
-      (p) => p.message && p.message.trim().length > 0 && p.created_time
+      (p) => ((p.message && p.message.trim().length > 0) || Boolean(extraireImageUrl(p))) && p.created_time
     );
 
     postsAvecTexte.sort(
@@ -338,15 +364,25 @@ Deno.serve(async (req) => {
     // 7. Enregistrement des 3 publications en base (Upsert)
     const rowsToUpsert = top3Posts.map((p) => ({
       id_facebook: p.id,
-      message: p.message!.trim(),
+      message: (p.message || "").trim() || "Publication avec photo",
       permalink_url: p.permalink_url || `https://www.facebook.com/${p.id}`,
+      image_url: extraireImageUrl(p),
       created_time: p.created_time,
       fetched_at: new Date().toISOString(),
     }));
 
-    const { error: upsertErr } = await supabase
+    let { error: upsertErr } = await supabase
       .from("publications_facebook")
       .upsert(rowsToUpsert, { onConflict: "id_facebook" });
+
+    // Repli résilient si la colonne image_url n'a pas encore été ajoutée en base
+    if (upsertErr && (upsertErr.message || "").toLowerCase().includes("image_url")) {
+      const rowsSansImage = rowsToUpsert.map(({ image_url: _ignored, ...rest }) => rest);
+      const retryRes = await supabase
+        .from("publications_facebook")
+        .upsert(rowsSansImage, { onConflict: "id_facebook" });
+      upsertErr = retryRes.error;
+    }
 
     if (upsertErr) throw upsertErr;
 
