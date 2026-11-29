@@ -342,9 +342,9 @@ export default function RapportHebdoPnscPage() {
         profil = cached.profile;
       }
 
-      if (!user && !profil) {
-        const monEspace = getCachedMonEspace();
-        if (monEspace) profil = monEspace;
+      const monEspace = getCachedMonEspace();
+      if (!user && !profil && monEspace) {
+        profil = monEspace;
       }
 
       if (!user && !profil) {
@@ -352,18 +352,37 @@ export default function RapportHebdoPnscPage() {
         return;
       }
 
-      if (user && !profil) {
-        const { data } = await supabase
-          .from("utilisateurs")
-          .select("*")
-          .eq("id", user.id)
-          .maybeSingle();
-        profil = data || { id: user.id, email: user.email, poste: "ASCQ" };
-      } else if (user && profil && !profil.id) {
-        profil.id = user.id;
+      const uid = user?.id || profil?.id || monEspace?.id;
+      if (uid && navigator.onLine) {
+        try {
+          const { data: dbProf } = await supabase
+            .from("utilisateurs")
+            .select("*, departements(nom), communes(nom), arrondissements(nom)")
+            .eq("id", uid)
+            .maybeSingle();
+          if (dbProf) {
+            profil = { ...(profil || {}), ...dbProf };
+          }
+        } catch {}
       }
 
-      const activeProfile = profil || (user ? { id: user.id, email: user.email, poste: "ASCQ" } : null);
+      const rawProf = profil || (user ? { id: user.id, email: user.email, poste: "ASCQ" } : {});
+      const nomCompletFallback = rawProf.nom_complet || monEspace?.nom_complet || "";
+      const partsNom = nomCompletFallback.trim().split(/\s+/);
+      const activeProfile = {
+        ...rawProf,
+        id: uid,
+        prenoms: rawProf.prenoms || rawProf.prenom || (partsNom.length > 1 ? partsNom.slice(0, -1).join(" ") : nomCompletFallback) || "",
+        nom: rawProf.nom || (partsNom.length > 1 ? partsNom[partsNom.length - 1] : "") || "",
+        nom_complet: nomCompletFallback || `${rawProf.prenoms || rawProf.prenom || ""} ${rawProf.nom || ""}`.trim(),
+        telephone: rawProf.telephone || rawProf.phone || monEspace?.telephone || user?.phone || "",
+        departement_id: rawProf.departement_id || monEspace?.departement_id,
+        commune_id: rawProf.commune_id || monEspace?.commune_id,
+        arrondissement_id: rawProf.arrondissement_id || monEspace?.arrondissement_id,
+        departement_nom: rawProf.departement_nom || rawProf.departements?.nom || monEspace?.departement_nom || "",
+        commune_nom: rawProf.commune_nom || rawProf.communes?.nom || monEspace?.commune_nom || "",
+        arrondissement_nom: rawProf.arrondissement_nom || rawProf.arrondissements?.nom || monEspace?.arrondissement_nom || "",
+      };
       setCurrentUser(activeProfile);
 
       // Charger le rapport existant pour cette semaine et cette année
@@ -436,9 +455,9 @@ export default function RapportHebdoPnscPage() {
         }
       }
 
-      // Charger la compilation communale si applicable
-      if (profil?.commune_id) {
-        chargerCompilation(profil.commune_id, annee, semaine);
+      // Charger la compilation communale pour toute la commune (Représentant Communal / PF / Admins / ASCQ)
+      if (activeProfile?.commune_id) {
+        chargerCompilation(activeProfile.commune_id, annee, semaine);
       }
 
       // Synchroniser les statistiques réelles de terrain de la semaine
@@ -453,17 +472,37 @@ export default function RapportHebdoPnscPage() {
   const chargerCompilation = async (communeId: string, a: number, s: number) => {
     setLoadingCompilation(true);
     try {
-      const { data } = await supabase
+      const { data: ascqCommune } = await supabase
+        .from("utilisateurs")
+        .select("id")
+        .eq("commune_id", communeId);
+      const ascqIds = (ascqCommune || []).map((u: any) => u.id).filter(Boolean);
+
+      let query = supabase
         .from("rapports_hebdo_pnsc")
-        .select("*, utilisateurs:ascq_id(nom, prenoms, telephone)")
-        .eq("commune_id", communeId)
+        .select("*, utilisateurs:ascq_id(nom, prenoms, telephone, arrondissement_id, arrondissements(nom)), arrondissements:arrondissement_id(nom)")
         .eq("annee", a)
         .eq("semaine", s);
+
+      if (ascqIds.length > 0) {
+        query = query.or(`commune_id.eq.${communeId},ascq_id.in.(${ascqIds.join(",")})`);
+      } else {
+        query = query.eq("commune_id", communeId);
+      }
+
+      const { data } = await query;
 
       if (data && data.length > 0) {
         const formatted = data.map((item: any) => ({
           ...item,
-          ascq_nom_complet: item.utilisateurs ? `${item.utilisateurs.prenoms} ${item.utilisateurs.nom}` : "ASCQ",
+          arrondissement_nom:
+            item.arrondissement_nom ||
+            item.arrondissements?.nom ||
+            item.utilisateurs?.arrondissements?.nom ||
+            "Arrondissement",
+          ascq_nom_complet: item.utilisateurs
+            ? `${item.utilisateurs.prenoms || ""} ${item.utilisateurs.nom || ""}`.trim() || "ASCQ"
+            : "ASCQ",
           ascq_telephone: item.utilisateurs?.telephone || "",
         }));
         setCompilationRapports(formatted);
@@ -805,19 +844,21 @@ export default function RapportHebdoPnscPage() {
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] pt-1">
             <div className="bg-emerald-50/60 p-2.5 rounded-xl border border-emerald-100">
               <span className="text-slate-500 block">Département</span>
-              <strong className="text-emerald-950 text-xs">{currentUser?.departement_nom || "Non renseigné"}</strong>
+              <strong className="text-emerald-950 text-xs">{currentUser?.departement_nom || currentUser?.departements?.nom || "Non renseigné"}</strong>
             </div>
             <div className="bg-emerald-50/60 p-2.5 rounded-xl border border-emerald-100">
               <span className="text-slate-500 block">Commune</span>
-              <strong className="text-emerald-950 text-xs">{currentUser?.commune_nom || "Non renseignée"}</strong>
+              <strong className="text-emerald-950 text-xs">{currentUser?.commune_nom || currentUser?.communes?.nom || "Non renseignée"}</strong>
             </div>
             <div className="bg-emerald-50/60 p-2.5 rounded-xl border border-emerald-100">
               <span className="text-slate-500 block">Arrondissement</span>
-              <strong className="text-emerald-950 text-xs">{currentUser?.arrondissement_nom || "Non renseigné"}</strong>
+              <strong className="text-emerald-950 text-xs">{currentUser?.arrondissement_nom || currentUser?.arrondissements?.nom || "Non renseigné"}</strong>
             </div>
             <div className="bg-emerald-50/60 p-2.5 rounded-xl border border-emerald-100">
               <span className="text-slate-500 block">Agent ASCQ</span>
-              <strong className="text-emerald-950 text-xs truncate block">{currentUser ? `${currentUser.prenoms} ${currentUser.nom}` : "Moi"}</strong>
+              <strong className="text-emerald-950 text-xs truncate block">
+                {currentUser?.nom_complet || `${currentUser?.prenoms || currentUser?.prenom || ""} ${currentUser?.nom || ""}`.trim() || "ASCQ"}
+              </strong>
             </div>
           </div>
         </div>
@@ -1375,8 +1416,8 @@ export default function RapportHebdoPnscPage() {
                   })
                 ) : (
                   <tr>
-                    <td className="p-2.5 font-bold text-slate-900">{currentUser?.arrondissement_nom || "Mon arrondissement"}</td>
-                    <td className="p-2.5">{currentUser ? `${currentUser.prenoms} ${currentUser.nom}` : "Moi"}</td>
+                    <td className="p-2.5 font-bold text-slate-900">{currentUser?.arrondissement_nom || currentUser?.arrondissements?.nom || "Mon arrondissement"}</td>
+                    <td className="p-2.5">{currentUser?.nom_complet || `${currentUser?.prenoms || currentUser?.prenom || ""} ${currentUser?.nom || ""}`.trim() || "Moi"}</td>
                     <td className={`p-2.5 text-center font-bold ${rhGap > 0 ? "text-red-600" : "text-emerald-700"}`}>{rhGap}</td>
                     <td className={`p-2.5 text-center font-bold ${motosGap > 0 ? "text-amber-600" : "text-emerald-700"}`}>{motosGap}</td>
                     <td className={`p-2.5 text-center font-bold ${ordisGap > 0 ? "text-purple-600" : "text-emerald-700"}`}>{ordisGap}</td>

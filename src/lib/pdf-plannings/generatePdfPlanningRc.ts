@@ -251,28 +251,47 @@ export async function generatePdfPlanningRc(data: RcPlanningData): Promise<Uint8
   // =========================================================================
   const tblTopY = cartoucheY2 - 12; // ~452 pt
 
-  const colW_Date = 70;
+  const colW_Date = 66;
   const colW_Heure = 52;
-  const colW_Act = 175;
-  const colW_Zone = 120;
-  const colW_Qte = 190;
-  const colW_Obs = contentWidth - (colW_Date + colW_Heure + colW_Act + colW_Zone + colW_Qte); // 164.89 pt
+  const colW_Act = 165;
+  const colW_Zone = 205;
+  const colW_Qte = 115;
+  const colW_Obs = contentWidth - (colW_Date + colW_Heure + colW_Act + colW_Zone + colW_Qte); // 168.89 pt
 
   const thH = 20;
 
-  // Calcul dynamique des hauteurs de lignes pour que les libellés multi-lignes respirent parfaitement
+  // Calcul dynamique des hauteurs de lignes pour que TOUTES les cases retournent à la ligne sans débordement
   const rowHeights: number[] = ACTIVITES_RC_DEFS.map((def, idx) => {
     const slot = def.getSlot(data);
-    if (!slot) return 33;
-    // Vérification du nombre de lignes de quantité, d'heure et de date
-    const qteStr = String(slot.qte || "");
-    const qteLines = qteStr.split(/[\n\r]+/);
-    const heureLinesCount = slot.heure ? wrapText(sanitizeWinAnsi(slot.heure), bold, 7.6, colW_Heure - 6).length : 0;
-    const dateLinesCount = slot.date ? wrapText(sanitizeWinAnsi(formatDateFr(slot.date)), bold, 7.6, colW_Date - 6).length : 0;
-    const maxLines = Math.max(qteLines.length, heureLinesCount, dateLinesCount);
-    if (maxLines >= 3) return 43;
-    if (maxLines === 2) return 37;
-    return 33;
+    let actLabel = def.label;
+    if (def.key === "autres" && data.autreActiviteLabel) {
+      actLabel = data.autreActiviteLabel;
+    }
+    const actLinesCount = wrapText(sanitizeWinAnsi(actLabel), bold, 7.8, colW_Act - 12).length;
+    if (!slot) return Math.max(33, 12 + actLinesCount * 10);
+
+    const dateLinesCount = slot.date ? wrapText(sanitizeWinAnsi(formatDateFr(slot.date)), bold, 7.4, colW_Date - 6).length : 0;
+    const heureLinesCount = slot.heure ? wrapText(sanitizeWinAnsi(slot.heure), bold, 7.4, colW_Heure - 6).length : 0;
+    const zoneLinesCount = slot.zone ? wrapText(sanitizeWinAnsi(slot.zone), bold, 7.8, colW_Zone - 12).length : 0;
+
+    const rawQte = slot.qte !== undefined && slot.qte !== null ? String(slot.qte) : "";
+    const qteParts = rawQte.includes("\n")
+      ? rawQte.split(/[\n\r]+/)
+      : rawQte.includes(" | ")
+      ? rawQte.split(" | ")
+      : rawQte
+      ? [rawQte]
+      : [];
+    const qteLinesCount = qteParts.reduce(
+      (acc, part) => acc + Math.max(1, wrapText(sanitizeWinAnsi(part.trim()), bold, 7.6, colW_Qte - 12).length),
+      0
+    );
+
+    const obsText = slot?.observation || slot?.obs || (idx === 0 && data.observations ? data.observations : "");
+    const obsLinesCount = obsText ? wrapText(sanitizeWinAnsi(obsText), bold, 7.6, colW_Obs - 12).length : 0;
+
+    const maxLines = Math.max(actLinesCount, dateLinesCount, heureLinesCount, zoneLinesCount, qteLinesCount, obsLinesCount, 1);
+    return Math.max(33, 12 + maxLines * 10);
   });
 
   const totalRowsH = rowHeights.reduce((acc, h) => acc + h, 0);
@@ -375,89 +394,120 @@ export async function generatePdfPlanningRc(data: RcPlanningData): Promise<Uint8
       });
     }
 
-    // 3. Colonne Activités (Libellé imprimé officiel en noir)
+    // 3. Colonne Activités (Libellé imprimé officiel en noir, retour à la ligne automatique)
     let actLabel = def.label;
     if (def.key === "autres" && data.autreActiviteLabel) {
       actLabel = data.autreActiviteLabel;
     }
     const cleanActLabel = sanitizeWinAnsi(actLabel);
-    page.drawText(cleanActLabel, {
-      x: marginX + colW_Date + colW_Heure + 8,
-      y: rY + h - 16,
-      size: 8.2,
-      font: bold,
-      color: def.key === "autres" && data.autreActiviteLabel ? cBleuBic : cBlack,
+    const actLines = wrapText(cleanActLabel, bold, 7.8, colW_Act - 12);
+    let actY = actLines.length === 1 ? rY + h - 16 : rY + h - 12;
+    actLines.forEach((line) => {
+      page.drawText(line, {
+        x: marginX + colW_Date + colW_Heure + 6,
+        y: actY,
+        size: 7.8,
+        font: bold,
+        color: def.key === "autres" && data.autreActiviteLabel ? cBleuBic : cBlack,
+      });
+      actY -= 10;
     });
 
-    // 4. Colonne Zone ciblée (Bleu Bic + Gras)
+    // 4. Colonne Zone ciblée (Bleu Bic + Gras, retour à la ligne automatique)
     const zoneText = slot?.zone ? sanitizeWinAnsi(slot.zone) : "";
     if (zoneText) {
-      page.drawText(fitText(zoneText, bold, 8, colW_Zone - 12), {
-        x: marginX + colW_Date + colW_Heure + colW_Act + 8,
-        y: rY + h - 16,
-        size: 8,
-        font: bold,
-        color: cBleuBic,
+      const zoneLines = wrapText(zoneText, bold, 7.8, colW_Zone - 12);
+      let zoneY = zoneLines.length === 1 ? rY + h - 16 : rY + h - 12;
+      zoneLines.forEach((line) => {
+        page.drawText(line, {
+          x: marginX + colW_Date + colW_Heure + colW_Act + 6,
+          y: zoneY,
+          size: 7.8,
+          font: bold,
+          color: cBleuBic,
+        });
+        zoneY -= 10;
       });
     }
 
-    // 5. Colonne Quantité prévue (supporte multi-lignes, Bleu Bic + Gras)
+    // 5. Colonne Quantité prévue (retour à la ligne automatique, Bleu Bic + Gras)
     if (slot && slot.qte !== undefined && slot.qte !== null && String(slot.qte).trim() !== "") {
       const rawQte = String(slot.qte);
-      const qteLines = rawQte.includes("\n") 
+      const qteRawLines = rawQte.includes("\n")
         ? rawQte.split(/[\n\r]+/)
         : rawQte.includes(" | ")
         ? rawQte.split(" | ")
         : [rawQte];
 
-      let qteY = rY + h - 14;
-      qteLines.slice(0, 3).forEach((line) => {
+      let qteY = qteRawLines.length === 1 && wrapText(sanitizeWinAnsi(qteRawLines[0]), bold, 7.8, colW_Qte - 12).length === 1
+        ? rY + h - 16
+        : rY + h - 12;
+
+      qteRawLines.forEach((line) => {
         const cleanL = sanitizeWinAnsi(line.trim());
         if (cleanL.includes(" : ")) {
           const [k, v] = cleanL.split(" : ");
           const kStr = `${k} : `;
-          page.drawText(kStr, {
-            x: marginX + colW_Date + colW_Heure + colW_Act + colW_Zone + 8,
-            y: qteY,
-            size: 7.8,
-            font: regular,
-            color: cBlack,
-          });
-          const kW = regular.widthOfTextAtSize(kStr, 7.8);
-          page.drawText(boldText(v), {
-            x: marginX + colW_Date + colW_Heure + colW_Act + colW_Zone + 8 + kW,
-            y: qteY,
-            size: 7.8,
-            font: bold,
-            color: cBleuBic,
-          });
+          const wrappedPair = wrapText(`${kStr}${v}`, bold, 7.5, colW_Qte - 12);
+          if (wrappedPair.length === 1) {
+            page.drawText(kStr, {
+              x: marginX + colW_Date + colW_Heure + colW_Act + colW_Zone + 6,
+              y: qteY,
+              size: 7.5,
+              font: regular,
+              color: cBlack,
+            });
+            const kW = regular.widthOfTextAtSize(kStr, 7.5);
+            page.drawText(boldText(v), {
+              x: marginX + colW_Date + colW_Heure + colW_Act + colW_Zone + 6 + kW,
+              y: qteY,
+              size: 7.5,
+              font: bold,
+              color: cBleuBic,
+            });
+            qteY -= 10;
+          } else {
+            wrappedPair.forEach((wl) => {
+              page.drawText(wl, {
+                x: marginX + colW_Date + colW_Heure + colW_Act + colW_Zone + 6,
+                y: qteY,
+                size: 7.5,
+                font: bold,
+                color: cBleuBic,
+              });
+              qteY -= 10;
+            });
+          }
         } else {
-          page.drawText(cleanL, {
-            x: marginX + colW_Date + colW_Heure + colW_Act + colW_Zone + 8,
-            y: qteY,
-            size: 8,
-            font: bold,
-            color: cBleuBic,
+          const wrappedQ = wrapText(cleanL, bold, 7.8, colW_Qte - 12);
+          wrappedQ.forEach((wl) => {
+            page.drawText(wl, {
+              x: marginX + colW_Date + colW_Heure + colW_Act + colW_Zone + 6,
+              y: qteY,
+              size: 7.8,
+              font: bold,
+              color: cBleuBic,
+            });
+            qteY -= 10;
           });
         }
-        qteY -= 11;
       });
     }
 
-    // 6. Colonne Observations (Bleu Bic + Gras)
+    // 6. Colonne Observations (Bleu Bic + Gras, retour à la ligne automatique)
     const obsText = slot?.observation || slot?.obs || (idx === 0 && data.observations ? data.observations : "");
     if (obsText) {
-      const obsLines = wrapText(obsText, bold, 7.8, colW_Obs - 14);
-      let obsY = rY + h - 14;
-      obsLines.slice(0, 3).forEach((line) => {
+      const obsLines = wrapText(sanitizeWinAnsi(obsText), bold, 7.6, colW_Obs - 12);
+      let obsY = obsLines.length === 1 ? rY + h - 16 : rY + h - 12;
+      obsLines.forEach((line) => {
         page.drawText(line, {
-          x: marginX + colW_Date + colW_Heure + colW_Act + colW_Zone + colW_Qte + 8,
+          x: marginX + colW_Date + colW_Heure + colW_Act + colW_Zone + colW_Qte + 6,
           y: obsY,
-          size: 7.8,
+          size: 7.6,
           font: bold,
           color: cBleuBic,
         });
-        obsY -= 11;
+        obsY -= 10;
       });
     }
 

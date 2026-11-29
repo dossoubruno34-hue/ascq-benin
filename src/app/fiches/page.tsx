@@ -93,7 +93,19 @@ export default function MesFichesPage() {
     const tableName = tableMap[fiche.type];
     if (tableName) {
       try {
-        await supabase.from(tableName).delete().eq("id", fiche.id);
+        const { error: delErr } = await supabase.from(tableName).delete().eq("id", fiche.id);
+        if (delErr) {
+          await supabase.rpc("supprimer_enregistrement_santecom", {
+            p_table: tableName,
+            p_id: fiche.id,
+          });
+        } else {
+          // Appeler également le RPC pour garantir la suppression si RLS a filtré 0 ligne silencieusement
+          await supabase.rpc("supprimer_enregistrement_santecom", {
+            p_table: tableName,
+            p_id: fiche.id,
+          });
+        }
       } catch (e) {
         console.warn("Suppression distante:", e);
       }

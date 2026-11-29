@@ -161,6 +161,7 @@ export default function RapportMensuelPage() {
   const [recommandations, setRecommandations] = useState<Array<{ recommandation: string; cible: string }>>([
     { recommandation: "Accélérer la dotation en intrants iCCM", cible: "Médecin Coordonnateur de Commune (MCC)" }
   ]);
+  const [compilationRma, setCompilationRma] = useState<any[]>([]);
 
   // Calcul réglementaire de l'échéance : le 3 du mois suivant
   const calculerEcheanceDate = (m: number, a: number) => {
@@ -194,9 +195,9 @@ export default function RapportMensuelPage() {
         profil = cached.profile;
       }
 
-      if (!user && !profil) {
-        const monEspace = getCachedMonEspace();
-        if (monEspace) profil = monEspace;
+      const monEspace = getCachedMonEspace();
+      if (!user && !profil && monEspace) {
+        profil = monEspace;
       }
 
       if (!user && !profil) {
@@ -204,19 +205,39 @@ export default function RapportMensuelPage() {
         return;
       }
 
-      if (user && !profil) {
-        const { data } = await supabase
-          .from("utilisateurs")
-          .select("*, departements(nom), communes(nom), arrondissements(nom)")
-          .eq("id", user.id)
-          .maybeSingle();
-        profil = data || { id: user.id, email: user.email, poste: "ASCQ" };
+      const uid = user?.id || profil?.id || monEspace?.id;
+      if (uid && navigator.onLine) {
+        try {
+          const { data: dbProf } = await supabase
+            .from("utilisateurs")
+            .select("*, departements(nom), communes(nom), arrondissements(nom)")
+            .eq("id", uid)
+            .maybeSingle();
+          if (dbProf) {
+            profil = { ...(profil || {}), ...dbProf };
+          }
+        } catch {}
       }
 
-      const activeProfile = profil || (user ? { id: user.id, email: user.email, poste: "ASCQ" } : null);
+      const rawProf = profil || (user ? { id: user.id, email: user.email, poste: "ASCQ" } : {});
+      const nomCompletFallback = rawProf.nom_complet || monEspace?.nom_complet || "";
+      const partsNom = nomCompletFallback.trim().split(/\s+/);
+      const activeProfile = {
+        ...rawProf,
+        id: uid,
+        prenoms: rawProf.prenoms || rawProf.prenom || (partsNom.length > 1 ? partsNom.slice(0, -1).join(" ") : nomCompletFallback) || "",
+        nom: rawProf.nom || (partsNom.length > 1 ? partsNom[partsNom.length - 1] : "") || "",
+        nom_complet: nomCompletFallback || `${rawProf.prenoms || rawProf.prenom || ""} ${rawProf.nom || ""}`.trim(),
+        telephone: rawProf.telephone || rawProf.phone || monEspace?.telephone || user?.phone || "",
+        departement_id: rawProf.departement_id || monEspace?.departement_id,
+        commune_id: rawProf.commune_id || monEspace?.commune_id,
+        arrondissement_id: rawProf.arrondissement_id || monEspace?.arrondissement_id,
+        departement_nom: rawProf.departement_nom || rawProf.departements?.nom || monEspace?.departement_nom || "",
+        commune_nom: rawProf.commune_nom || rawProf.communes?.nom || monEspace?.commune_nom || "",
+        arrondissement_nom: rawProf.arrondissement_nom || rawProf.arrondissements?.nom || monEspace?.arrondissement_nom || "",
+        source_financement: rawProf.source_financement || monEspace?.source_financement || "LLF",
+      };
       setCurrentUser(activeProfile);
-
-      const uid = user?.id || activeProfile?.id;
 
       // Charger l'historique des RMA de cet ASCQ
       if (uid) {
@@ -234,7 +255,47 @@ export default function RapportMensuelPage() {
         } catch {}
 
         // Charger le rapport du mois sélectionné
-        await chargerRapportDuMois(uid, mois, annee, profil);
+        await chargerRapportDuMois(uid, mois, annee, activeProfile);
+
+        // Charger la compilation communale des RMA (tous les arrondissements de la commune)
+        if (activeProfile?.commune_id) {
+          try {
+            const { data: ascqCommune } = await supabase
+              .from("utilisateurs")
+              .select("id")
+              .eq("commune_id", activeProfile.commune_id);
+            const ascqIds = (ascqCommune || []).map((u: any) => u.id).filter(Boolean);
+
+            let compQuery = supabase
+              .from("rapports_mensuels_ascq")
+              .select("*, utilisateurs:ascq_id(nom, prenoms, telephone, arrondissements(nom)), arrondissements:arrondissement_id(nom)")
+              .eq("mois", mois)
+              .eq("annee", annee);
+
+            if (ascqIds.length > 0) {
+              compQuery = compQuery.or(`commune_id.eq.${activeProfile.commune_id},ascq_id.in.(${ascqIds.join(",")})`);
+            } else {
+              compQuery = compQuery.eq("commune_id", activeProfile.commune_id);
+            }
+
+            const { data: compData } = await compQuery;
+            if (compData) {
+              setCompilationRma(
+                compData.map((item: any) => ({
+                  ...item,
+                  arrondissement_nom:
+                    item.arrondissement_nom ||
+                    item.arrondissements?.nom ||
+                    item.utilisateurs?.arrondissements?.nom ||
+                    "Arrondissement",
+                  ascq_nom_complet: item.utilisateurs
+                    ? `${item.utilisateurs.prenoms || ""} ${item.utilisateurs.nom || ""}`.trim() || "ASCQ"
+                    : "ASCQ",
+                }))
+              );
+            }
+          } catch {}
+        }
       }
     } catch (err) {
       console.warn("Erreur initialisation RMA:", err);
@@ -1976,7 +2037,7 @@ export default function RapportMensuelPage() {
               <div>
                 <span className="text-slate-500 block font-medium">Nom & Prénoms ASCQ :</span>
                 <span className="font-bold text-slate-900 uppercase">
-                  {currentUser ? `${currentUser.prenoms} ${currentUser.nom}` : "Bruno DOSSOU"}
+                  {currentUser?.nom_complet || `${currentUser?.prenoms || currentUser?.prenom || ""} ${currentUser?.nom || ""}`.trim() || "ASCQ Bénin"}
                 </span>
               </div>
               <div>
@@ -1988,7 +2049,7 @@ export default function RapportMensuelPage() {
               <div>
                 <span className="text-slate-500 block font-medium">Arrondissement / Commune :</span>
                 <span className="font-bold text-slate-900 uppercase">
-                  {currentUser?.arrondissement_nom || "Arrondissement"} / {currentUser?.commune_nom || "Commune"}
+                  {currentUser?.arrondissement_nom || currentUser?.arrondissements?.nom || "Arrondissement"} / {currentUser?.commune_nom || currentUser?.communes?.nom || "Commune"}
                 </span>
               </div>
               <div>
@@ -2193,7 +2254,7 @@ export default function RapportMensuelPage() {
                   « Je soussigné(e), Agent de Santé Communautaire Qualifié (ASCQ), certifie sur l'honneur l'exactitude des informations et chiffres consignés dans le présent rapport. »
                 </p>
                 <p className="font-black text-slate-900 uppercase text-sm pt-1">
-                  {currentUser ? `${currentUser.prenoms} ${currentUser.nom}` : "ASCQ Bénin"}
+                  {currentUser?.nom_complet || `${currentUser?.prenoms || currentUser?.prenom || ""} ${currentUser?.nom || ""}`.trim() || "ASCQ Bénin"}
                 </p>
               </div>
 
@@ -2221,6 +2282,64 @@ export default function RapportMensuelPage() {
               </span>
             </div>
           </div>
+        )}
+
+        {/* COMPILATION COMMUNALE DES RMA (TOUS ARRONDISSEMENTS DE LA COMMUNE) */}
+        {compilationRma.length > 0 && (
+          <section className="mt-6 bg-white rounded-3xl p-5 sm:p-6 border border-slate-200/90 shadow-sm space-y-3 print:hidden">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-blue-100 text-blue-900">
+                  Compilation Communale • {currentUser?.commune_nom || "Commune"}
+                </span>
+                <h2 className="text-base font-black text-slate-900 mt-1">
+                  Synthèse des RMA de tous les arrondissements ({MOIS_NOMS[mois - 1]} {annee})
+                </h2>
+              </div>
+              <span className="text-xs font-bold text-slate-500">
+                {compilationRma.length} arrondissement(s) remonté(s)
+              </span>
+            </div>
+
+            <div className="overflow-x-auto rounded-2xl border border-slate-200 text-xs">
+              <table className="w-full text-left border-collapse">
+                <thead className="bg-slate-50 text-[11px] text-slate-600 font-bold border-b border-slate-200">
+                  <tr>
+                    <th className="p-2.5">Arrondissement</th>
+                    <th className="p-2.5">ASCQ</th>
+                    <th className="p-2.5 text-center">RC Actifs</th>
+                    <th className="p-2.5 text-center">Ménages visités</th>
+                    <th className="p-2.5 text-center">Personnes touchées</th>
+                    <th className="p-2.5 text-center">Référés CS</th>
+                    <th className="p-2.5 text-center">Statut</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {compilationRma.map((r, idx) => (
+                    <tr key={r.id || idx} className="hover:bg-slate-50/70">
+                      <td className="p-2.5 font-bold text-slate-900">{r.arrondissement_nom}</td>
+                      <td className="p-2.5">{r.ascq_nom_complet}</td>
+                      <td className="p-2.5 text-center font-bold">{r.rc_actifs ?? 0}</td>
+                      <td className="p-2.5 text-center font-bold">{r.menages_visites ?? 0}</td>
+                      <td className="p-2.5 text-center font-bold">{r.personnes_touchees_total ?? 0}</td>
+                      <td className="p-2.5 text-center font-bold">{r.cas_referes_centre_sante ?? 0}</td>
+                      <td className="p-2.5 text-center">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                            r.statut === "VALIDE"
+                              ? "bg-emerald-100 text-emerald-800"
+                              : "bg-amber-100 text-amber-800"
+                          }`}
+                        >
+                          {r.statut === "VALIDE" ? "Validé" : "Brouillon"}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
         )}
       </main>
     </div>
