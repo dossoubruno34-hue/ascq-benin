@@ -12,6 +12,8 @@ import {
   MapPin,
   Building2,
   Lock,
+  Unlock,
+  Edit3,
   MessageSquareText,
   KeyRound,
   Info,
@@ -26,7 +28,7 @@ import BeninPhoneAction from "@/components/BeninPhoneAction";
 import BoutonVerifierMiseAJour from "@/components/BoutonVerifierMiseAJour";
 import { SHARED_DEVICE_KEY } from "@/components/ModalModuleDeconnexion";
 import { obtenirNomEtRoleCourt } from "@/lib/navigation-registry";
-import { saveCachedMonEspace, getCachedMonEspace } from "@/lib/offline-sync";
+import { saveCachedMonEspace, getCachedMonEspace, getCachedUserSession, saveCachedUserSession } from "@/lib/offline-sync";
 
 interface ModalMonProfilProps {
   isOpen: boolean;
@@ -59,6 +61,22 @@ export default function ModalMonProfil({
   // Option Appareil partagé
   const [appareilPartage, setAppareilPartage] = useState<boolean>(false);
 
+  // Édition déverrouillée des informations personnelles & zone d'intervention
+  const [editionZoneOuverte, setEditionZoneOuverte] = useState<boolean>(false);
+  const [savingProfil, setSavingProfil] = useState<boolean>(false);
+  const [editNom, setEditNom] = useState<string>("");
+  const [editPrenoms, setEditPrenoms] = useState<string>("");
+  const [editTelephone, setEditTelephone] = useState<string>("");
+  const [editDepartementId, setEditDepartementId] = useState<string>("");
+  const [editCommuneId, setEditCommuneId] = useState<string>("");
+  const [editArrondissementId, setEditArrondissementId] = useState<string>("");
+  const [editZoneSanitaire, setEditZoneSanitaire] = useState<string>("");
+  const [editStructure, setEditStructure] = useState<string>("");
+
+  const [listeDepartements, setListeDepartements] = useState<any[]>([]);
+  const [listeCommunes, setListeCommunes] = useState<any[]>([]);
+  const [listeArrondissements, setListeArrondissements] = useState<any[]>([]);
+
   useEffect(() => {
     if (!isOpen) return;
     const cached = getCachedMonEspace();
@@ -69,14 +87,40 @@ export default function ModalMonProfil({
       setAppareilPartage(localStorage.getItem(SHARED_DEVICE_KEY) === "true");
     }
     setMessage(null);
+    setEditionZoneOuverte(false);
+    setEditNom(merged?.nom || "");
+    setEditPrenoms(merged?.prenoms || merged?.prenom || "");
+    setEditTelephone(merged?.telephone || "");
+    setEditDepartementId(merged?.departement_id ? String(merged.departement_id) : "");
+    setEditCommuneId(merged?.commune_id ? String(merged.commune_id) : "");
+    setEditArrondissementId(merged?.arrondissement_id ? String(merged.arrondissement_id) : "");
+    setEditZoneSanitaire(merged?.zone_sanitaire_nom || merged?.zone_sanitaire || "");
+    setEditStructure(merged?.structure_sante_nom || merged?.structure_sante || "");
 
-    // Enrichir avec les noms territoriaux si manquants
+    // Enrichir avec les noms territoriaux et référentiels
     const chargerTerritoire = async () => {
-      if (!navigator.onLine || !merged?.id) return;
+      if (!navigator.onLine) return;
+      try {
+        const { data: deps } = await supabase.from("departements").select("id, nom").order("nom");
+        if (deps) setListeDepartements(deps);
+      } catch {}
+      if (!merged?.id) return;
       try {
         const { data: rpcData } = await supabase.rpc("obtenir_mon_espace");
         if (rpcData && rpcData.nom) {
           setProfilComplet((prev: any) => ({ ...prev, ...rpcData }));
+          setEditNom(rpcData.nom || merged?.nom || "");
+          setEditPrenoms(rpcData.prenoms || rpcData.prenom || merged?.prenoms || "");
+          setEditTelephone(rpcData.telephone || merged?.telephone || "");
+          if (rpcData.departement_id) setEditDepartementId(String(rpcData.departement_id));
+          if (rpcData.commune_id) setEditCommuneId(String(rpcData.commune_id));
+          if (rpcData.arrondissement_id) setEditArrondissementId(String(rpcData.arrondissement_id));
+          if (rpcData.zone_sanitaire_nom || rpcData.zone_sanitaire) {
+            setEditZoneSanitaire(rpcData.zone_sanitaire_nom || rpcData.zone_sanitaire);
+          }
+          if (rpcData.structure_sante_nom || rpcData.structure_sante) {
+            setEditStructure(rpcData.structure_sante_nom || rpcData.structure_sante);
+          }
           if (rpcData.photo_url) setPhotoUrl(rpcData.photo_url);
           saveCachedMonEspace(rpcData);
         }
@@ -84,6 +128,30 @@ export default function ModalMonProfil({
     };
     chargerTerritoire();
   }, [isOpen, userProfile]);
+
+  useEffect(() => {
+    if (!editionZoneOuverte || !editDepartementId || !navigator.onLine) return;
+    supabase
+      .from("communes")
+      .select("id, nom")
+      .eq("departement_id", editDepartementId)
+      .order("nom")
+      .then(({ data }) => {
+        if (data) setListeCommunes(data);
+      });
+  }, [editionZoneOuverte, editDepartementId]);
+
+  useEffect(() => {
+    if (!editionZoneOuverte || !editCommuneId || !navigator.onLine) return;
+    supabase
+      .from("arrondissements")
+      .select("id, nom")
+      .eq("commune_id", editCommuneId)
+      .order("nom")
+      .then(({ data }) => {
+        if (data) setListeArrondissements(data);
+      });
+  }, [editionZoneOuverte, editCommuneId]);
 
   if (!isOpen) return null;
 
@@ -174,6 +242,73 @@ export default function ModalMonProfil({
     setAppareilPartage(checked);
     if (typeof window !== "undefined") {
       localStorage.setItem(SHARED_DEVICE_KEY, String(checked));
+    }
+  };
+
+  const handleEnregistrerInfosProfil = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingProfil(true);
+    setMessage(null);
+    try {
+      const depObj = listeDepartements.find((d) => String(d.id) === String(editDepartementId));
+      const comObj = listeCommunes.find((c) => String(c.id) === String(editCommuneId));
+      const arrObj = listeArrondissements.find((a) => String(a.id) === String(editArrondissementId));
+
+      const depNom = depObj?.nom || profilComplet?.departement_nom || profilComplet?.departement || "";
+      const comNom = comObj?.nom || profilComplet?.commune_nom || profilComplet?.commune || "";
+      const arrNom = arrObj?.nom || profilComplet?.arrondissement_nom || profilComplet?.arrondissement || "";
+
+      const payloadDb: Record<string, any> = {
+        nom: editNom.trim(),
+        prenoms: editPrenoms.trim(),
+        telephone: editTelephone.trim(),
+      };
+      if (editDepartementId) payloadDb.departement_id = editDepartementId;
+      if (editCommuneId) payloadDb.commune_id = editCommuneId;
+      if (editArrondissementId) payloadDb.arrondissement_id = editArrondissementId;
+
+      if (profilComplet?.id && navigator.onLine) {
+        const { error: updErr } = await supabase
+          .from("utilisateurs")
+          .update(payloadDb)
+          .eq("id", profilComplet.id);
+        if (updErr) {
+          throw updErr;
+        }
+      }
+
+      const nextProf = {
+        ...profilComplet,
+        ...payloadDb,
+        nom_complet: `${editPrenoms.trim()} ${editNom.trim()}`.trim(),
+        departement_nom: depNom,
+        departement: depNom,
+        commune_nom: comNom,
+        commune: comNom,
+        arrondissement_nom: arrNom,
+        arrondissement: arrNom,
+        zone_sanitaire_nom: editZoneSanitaire.trim() || zoneSanitaire,
+        zone_sanitaire: editZoneSanitaire.trim() || zoneSanitaire,
+        structure_sante_nom: editStructure.trim() || structure,
+        structure_sante: editStructure.trim() || structure,
+      };
+
+      setProfilComplet(nextProf);
+      saveCachedMonEspace(nextProf);
+      const cachedSess = getCachedUserSession();
+      if (cachedSess?.user) {
+        saveCachedUserSession(cachedSess.user, nextProf);
+      }
+      if (onProfileUpdated) onProfileUpdated(nextProf);
+      setEditionZoneOuverte(false);
+      setMessage({ texte: "Vos informations et votre zone d'intervention ont été mises à jour.", erreur: false });
+    } catch (err: any) {
+      setMessage({
+        texte: err?.message || "Impossible d'enregistrer les modifications actuellement.",
+        erreur: true,
+      });
+    } finally {
+      setSavingProfil(false);
     }
   };
 
@@ -270,48 +405,169 @@ export default function ModalMonProfil({
           <BeninPhoneAction telephone={telephone} variant="button-group" />
         </div>
 
-        {/* 3. Zone d'intervention et affectation verrouillées + lien "Faire une requête" */}
+        {/* 3. Zone d'intervention et affectation (Déverrouillée pour mise à jour directe par l'ASCQ) */}
         <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5 text-xs">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <span className="font-black text-slate-900 flex items-center gap-1.5">
-              <Lock className="w-4 h-4 text-amber-600" />
-              <span>Zone d'intervention & Affectation (Verrouillée)</span>
+              <Unlock className="w-4 h-4 text-emerald-600" />
+              <span>Zone d&apos;intervention &amp; Informations ASCQ</span>
             </span>
-            <Link
-              href="/espace-ascq/requetes"
-              onClick={onClose}
-              className="inline-flex items-center gap-1 text-xs font-extrabold text-[#005c30] hover:underline bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200"
-            >
-              <MessageSquareText className="w-3.5 h-3.5" />
-              <span>Faire une requête</span>
-            </Link>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setEditionZoneOuverte((v) => !v)}
+                className="inline-flex items-center gap-1 text-xs font-extrabold text-white bg-[#005c30] hover:bg-[#004724] px-2.5 py-1 rounded-lg transition-colors"
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+                <span>{editionZoneOuverte ? "Annuler" : "Mettre à jour"}</span>
+              </button>
+              <Link
+                href="/espace-ascq/requetes"
+                onClick={onClose}
+                className="inline-flex items-center gap-1 text-xs font-extrabold text-[#005c30] hover:underline bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200"
+              >
+                <MessageSquareText className="w-3.5 h-3.5" />
+                <span>Requête</span>
+              </Link>
+            </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2 pt-1">
-            <div className="p-2.5 rounded-xl bg-white border border-slate-200/80">
-              <span className="text-[10px] text-slate-500 font-bold block">Département</span>
-              <strong className="font-extrabold text-slate-900">{departement}</strong>
-            </div>
-            <div className="p-2.5 rounded-xl bg-white border border-slate-200/80">
-              <span className="text-[10px] text-slate-500 font-bold block">Zone sanitaire</span>
-              <strong className="font-extrabold text-slate-900 truncate block">{zoneSanitaire}</strong>
-            </div>
-            <div className="p-2.5 rounded-xl bg-white border border-slate-200/80">
-              <span className="text-[10px] text-slate-500 font-bold block">Commune</span>
-              <strong className="font-extrabold text-slate-900">{commune}</strong>
-            </div>
-            <div className="p-2.5 rounded-xl bg-white border border-slate-200/80">
-              <span className="text-[10px] text-slate-500 font-bold block">Arrondissement</span>
-              <strong className="font-extrabold text-slate-900">{arrondissement}</strong>
-            </div>
-            <div className="col-span-2 p-2.5 rounded-xl bg-white border border-slate-200/80 flex items-center gap-2">
-              <Building2 className="w-4 h-4 text-[#005c30] shrink-0" />
-              <div>
-                <span className="text-[10px] text-slate-500 font-bold block">Structure de référence</span>
-                <strong className="font-extrabold text-slate-900">{structure}</strong>
+          {editionZoneOuverte ? (
+            <form onSubmit={handleEnregistrerInfosProfil} className="space-y-2.5 pt-2 border-t border-slate-200">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">Nom *</label>
+                  <input
+                    type="text"
+                    value={editNom}
+                    onChange={(e) => setEditNom(e.target.value)}
+                    required
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">Prénoms *</label>
+                  <input
+                    type="text"
+                    value={editPrenoms}
+                    onChange={(e) => setEditPrenoms(e.target.value)}
+                    required
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-900"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">Téléphone professionnel *</label>
+                  <input
+                    type="tel"
+                    value={editTelephone}
+                    onChange={(e) => setEditTelephone(e.target.value)}
+                    required
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">Département</label>
+                  <select
+                    value={editDepartementId}
+                    onChange={(e) => {
+                      setEditDepartementId(e.target.value);
+                      setEditCommuneId("");
+                      setEditArrondissementId("");
+                    }}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-900"
+                  >
+                    <option value="">-- Sélectionner --</option>
+                    {listeDepartements.map((d) => (
+                      <option key={d.id} value={d.id}>{d.nom}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">Commune</label>
+                  <select
+                    value={editCommuneId}
+                    onChange={(e) => {
+                      setEditCommuneId(e.target.value);
+                      setEditArrondissementId("");
+                    }}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-900"
+                  >
+                    <option value="">-- Sélectionner --</option>
+                    {listeCommunes.map((c) => (
+                      <option key={c.id} value={c.id}>{c.nom}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">Arrondissement</label>
+                  <select
+                    value={editArrondissementId}
+                    onChange={(e) => setEditArrondissementId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-900"
+                  >
+                    <option value="">-- Sélectionner --</option>
+                    {listeArrondissements.map((a) => (
+                      <option key={a.id} value={a.id}>{a.nom}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">Zone sanitaire</label>
+                  <input
+                    type="text"
+                    value={editZoneSanitaire}
+                    onChange={(e) => setEditZoneSanitaire(e.target.value)}
+                    placeholder="Ex: Covè-Zagnanado-Ouinhi"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-900"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">Structure de référence</label>
+                  <input
+                    type="text"
+                    value={editStructure}
+                    onChange={(e) => setEditStructure(e.target.value)}
+                    placeholder="Ex: CS Tohouès"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-900"
+                  />
+                </div>
+              </div>
+              <button
+                type="submit"
+                disabled={savingProfil}
+                className="w-full min-h-[42px] py-2 rounded-xl bg-[#005c30] hover:bg-[#004724] text-white font-black text-xs flex items-center justify-center gap-2 disabled:opacity-50"
+              >
+                {savingProfil ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
+                <span>{savingProfil ? "Enregistrement..." : "Enregistrer mes informations"}</span>
+              </button>
+            </form>
+          ) : (
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <div className="p-2.5 rounded-xl bg-white border border-slate-200/80">
+                <span className="text-[10px] text-slate-500 font-bold block">Département</span>
+                <strong className="font-extrabold text-slate-900">{departement}</strong>
+              </div>
+              <div className="p-2.5 rounded-xl bg-white border border-slate-200/80">
+                <span className="text-[10px] text-slate-500 font-bold block">Zone sanitaire</span>
+                <strong className="font-extrabold text-slate-900 truncate block">{zoneSanitaire}</strong>
+              </div>
+              <div className="p-2.5 rounded-xl bg-white border border-slate-200/80">
+                <span className="text-[10px] text-slate-500 font-bold block">Commune</span>
+                <strong className="font-extrabold text-slate-900">{commune}</strong>
+              </div>
+              <div className="p-2.5 rounded-xl bg-white border border-slate-200/80">
+                <span className="text-[10px] text-slate-500 font-bold block">Arrondissement</span>
+                <strong className="font-extrabold text-slate-900">{arrondissement}</strong>
+              </div>
+              <div className="col-span-2 p-2.5 rounded-xl bg-white border border-slate-200/80 flex items-center gap-2">
+                <Building2 className="w-4 h-4 text-[#005c30] shrink-0" />
+                <div>
+                  <span className="text-[10px] text-slate-500 font-bold block">Structure de référence</span>
+                  <strong className="font-extrabold text-slate-900">{structure}</strong>
+                </div>
               </div>
             </div>
-          </div>
+          )}
         </div>
 
         {/* 4. Changer le mot de passe */}
