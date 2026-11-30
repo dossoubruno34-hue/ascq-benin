@@ -303,9 +303,11 @@ export async function genererFichePdfSuperposee(
   const pdfDoc = await PDFDocument.load(templateBytes);
   pdfDoc.registerFontkit(fontkit);
 
-  // 2. Charger et intégrer la police Carlito-Bold (Gras) pour une lecture facile
+  // 2. Charger et intégrer la police Carlito-Bold (Gras) sans ligatures OpenType (évite les coupures visuelles sur "ti", "fi", etc.)
   const fontBoldBytes = await fetchBytes("/fonts/Carlito-Bold.ttf");
-  const font = await pdfDoc.embedFont(fontBoldBytes);
+  const font = await pdfDoc.embedFont(fontBoldBytes, {
+    features: { liga: false, clig: false, dlig: false, calt: false } as any,
+  });
 
   // Modèle vierge
   if (isVierge) {
@@ -685,10 +687,10 @@ export async function genererFichePdfSuperposee(
         return out;
       };
 
-      let fontSize = TAILLE_DEFAUT;
+      let fontSize = 11.0;
       let lignes = construireLignesDepuisActions(fontSize);
 
-      while (lignes.length > maxLignes && fontSize > TAILLE_MIN) {
+      while (lignes.length > maxLignes && fontSize > 8.0) {
         fontSize -= 0.5;
         lignes = construireLignesDepuisActions(fontSize);
       }
