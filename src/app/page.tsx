@@ -325,13 +325,13 @@ export default async function HomePage() {
           <CarteCouvertureBenin couverture={couvertureData} />
         )}
 
-        {/* 6. Zone « Dernières publications » Facebook (remplace l'ancienne carte Conseils santé) */}
-        <DernieresPublicationsFacebook publications={publicationsFacebook} />
-
-        {/* 7. Carte « Qui est l'ASCQ de mon milieu ? » */}
+        {/* 6. Carte « Qui est l'ASCQ de mon milieu ? » (avant les publications Facebook / conseils) */}
         <section>
           <QuiEstAscqCard departements={departements} />
         </section>
+
+        {/* 7. Zone « Dernières publications » Facebook */}
+        <DernieresPublicationsFacebook publications={publicationsFacebook} />
 
         {/* 8. Carte verte pâle « Aidez-nous à mieux vous servir » */}
         <section>
