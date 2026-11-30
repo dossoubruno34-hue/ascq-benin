@@ -197,40 +197,39 @@ export default async function HomePage() {
         </div>
       </header>
 
-      {/* Contenu principal : mobile-first, centré, largeur maximale confortable */}
-      <main className="max-w-md sm:max-w-lg mx-auto px-4 pt-4 space-y-4">
+      {/* Contenu principal : responsive, logo réduit à côté de la couverture territoriale sur écran large */}
+      <main className="max-w-md sm:max-w-2xl md:max-w-5xl mx-auto px-4 pt-4 space-y-4">
         
-        {/* 2. Titre officiel certifié & Logo Santé Communautaire */}
-        <section className="text-center space-y-2 pt-1 bg-white p-5 rounded-3xl border border-slate-200/80 shadow-xs">
-          <p className="text-[11px] uppercase tracking-widest font-black text-slate-500">
-            République du Bénin • Présidence de la République
-          </p>
+        {/* 2. Bloc d'accueil (Logo réduit + Bienvenue) & Couverture territoriale côte à côte */}
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-stretch">
+          <section className={`${couvertureData ? "md:col-span-5" : "md:col-span-12"} text-center flex flex-col justify-center space-y-2.5 bg-white p-4 sm:p-5 rounded-3xl border border-slate-200/80 shadow-xs`}>
+            <h2 className="text-base sm:text-lg font-black text-[#002d62] tracking-tight leading-snug">
+              Bienvenue sur l&apos;application officielle des ASC du Bénin
+            </h2>
 
-          <h2 className="text-lg sm:text-xl font-black text-[#002d62] uppercase tracking-wide leading-tight">
-            Santé Communautaire du Bénin
-          </h2>
-
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-[#005c30] text-xs font-black border border-emerald-200">
-            <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
-            <span>Programme National de Santé Communautaire (PNSC)</span>
-          </div>
-
-          <div className="pt-2 flex flex-col items-center justify-center">
-            <div className="w-44 sm:w-52 h-auto drop-shadow-xs">
-              <Image
-                src="/logo-asc-benin.jpg"
-                alt="ASC - Santé Communautaire du Bénin"
-                width={208}
-                height={208}
-                priority
-                className="w-full h-auto object-contain rounded-2xl"
-              />
+            <div className="pt-1 flex flex-col items-center justify-center">
+              <div className="w-28 sm:w-32 h-auto drop-shadow-xs">
+                <Image
+                  src="/logo-asc-benin.jpg"
+                  alt="ASC - Santé Communautaire du Bénin"
+                  width={144}
+                  height={144}
+                  priority
+                  className="w-full h-auto object-contain rounded-2xl"
+                />
+              </div>
+              <p className="mt-2 text-[11px] font-black tracking-widest text-[#005c30] uppercase">
+                Proximité • Prévention • Solidarité
+              </p>
             </div>
-            <p className="mt-2 text-xs font-black tracking-widest text-[#005c30] uppercase">
-              Proximité • Prévention • Solidarité
-            </p>
-          </div>
-        </section>
+          </section>
+
+          {couvertureData && (
+            <div className="md:col-span-7 flex flex-col justify-stretch">
+              <CarteCouvertureBenin couverture={couvertureData} />
+            </div>
+          )}
+        </div>
 
         {/* 3. Barre d'onglets : Accueil, Connexion, Inscription, Suggestions */}
         <nav className="bg-white rounded-2xl p-1 shadow-sm border border-slate-200/80 flex items-center justify-between text-xs font-bold text-slate-600">
@@ -319,11 +318,6 @@ export default async function HomePage() {
             </p>
           </div>
         </section>
-
-        {/* 5 bis. Carte de couverture nationale des 77 communes */}
-        {couvertureData && (
-          <CarteCouvertureBenin couverture={couvertureData} />
-        )}
 
         {/* 6. Carte « Qui est l'ASCQ de mon milieu ? » (avant les publications Facebook / conseils) */}
         <section>
