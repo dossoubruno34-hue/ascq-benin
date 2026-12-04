@@ -30,8 +30,8 @@ export default function AppUpdateManager() {
   const [manualChecking, setManualChecking] = useState(false);
   const [showUpToDateModal, setShowUpToDateModal] = useState(false);
 
-  // 1. Déclenchement de la mise à jour immédiate
-  const appliquerMiseAJour = useCallback(async () => {
+  // 1. Déclenchement de la mise à jour immédiate (purge complète SW + caches + rechargement dur)
+  const appliquerMiseAJour = useCallback(async (targetVersion?: string) => {
     setIsUpdating(true);
     try {
       // 1. Envoyer le signal SKIP_WAITING au Service Worker en attente
@@ -39,7 +39,17 @@ export default function AppUpdateManager() {
         swRegistration.waiting.postMessage({ type: "SKIP_WAITING" });
       }
 
-      // 2. Vider les caches du navigateur pour éviter tout reste d'ancien JS/HTML
+      // 2. Désenregistrer les anciens Service Workers pour éviter qu'un cache obsolète intercepte le rechargement
+      if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+        try {
+          const regs = await navigator.serviceWorker.getRegistrations();
+          await Promise.all(regs.map((r) => r.unregister()));
+        } catch (e) {
+          console.warn("Erreur désenregistrement SW:", e);
+        }
+      }
+
+      // 3. Vider les caches du navigateur pour éviter tout reste d'ancien JS/HTML
       if (typeof window !== "undefined" && "caches" in window) {
         try {
           const keys = await caches.keys();
@@ -49,15 +59,18 @@ export default function AppUpdateManager() {
         }
       }
 
-      // 3. Mettre à jour l'identifiant local de version
+      // 4. Mettre à jour l'identifiant local de version
+      const v = targetVersion || newVersionInfo?.version || APP_VERSION;
       if (typeof window !== "undefined") {
-        localStorage.setItem("ascq_client_version", newVersionInfo?.version || APP_VERSION);
+        localStorage.setItem("ascq_client_version", v);
       }
 
-      // 4. Forcer un rechargement dur sans cache
+      // 5. Forcer un rechargement dur sans cache
       setTimeout(() => {
-        window.location.reload();
-      }, 500);
+        const url = new URL(window.location.href);
+        url.searchParams.set("_v", v);
+        window.location.replace(url.toString());
+      }, 300);
     } catch (err) {
       console.error("Erreur lors de l'application de la mise à jour:", err);
       window.location.reload();
@@ -121,14 +134,15 @@ export default function AppUpdateManager() {
           setUpdateAvailable(true);
           if (isManual) setManualChecking(false);
 
-          // Mise à jour automatique immédiate si connecté (avec garde anti-boucle)
+          // Mise à jour automatique immédiate si connecté (garde anti-boucle temporisée à 20s)
           const guardKey = `ascq_auto_updating_${versionServeur}`;
-          const alreadyTried = typeof sessionStorage !== "undefined" && sessionStorage.getItem(guardKey);
-          if (navigator.onLine && !alreadyTried) {
+          const lastAttempt = typeof sessionStorage !== "undefined" ? Number(sessionStorage.getItem(guardKey) || "0") : 0;
+          const nowTs = Date.now();
+          if (navigator.onLine && nowTs - lastAttempt > 20000) {
             try {
-              sessionStorage.setItem(guardKey, "1");
+              sessionStorage.setItem(guardKey, String(nowTs));
             } catch {}
-            appliquerMiseAJour();
+            appliquerMiseAJour(versionServeur);
           }
           return;
         }
@@ -315,7 +329,7 @@ export default function AppUpdateManager() {
               <div className="pt-2">
                 <button
                   type="button"
-                  onClick={appliquerMiseAJour}
+                  onClick={() => appliquerMiseAJour()}
                   disabled={isUpdating}
                   className="w-full py-3.5 px-4 rounded-2xl bg-[#005c30] hover:bg-[#004724] text-white font-black text-sm flex items-center justify-center gap-2 shadow-lg hover:shadow-xl active:scale-[0.99] transition-all disabled:opacity-50"
                 >

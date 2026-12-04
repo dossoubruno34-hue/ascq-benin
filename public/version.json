@@ -1,6 +1,6 @@
 {
-  "version": "2.7.2",
-  "buildTimestamp": 1796408000000,
-  "buildDate": "04 Décembre 2026 - Arrondissement dynamique des Plannings RC (V2.7.2)",
-  "releaseNotes": "Affichage dynamique du département, commune, zone sanitaire et arrondissement réel de chaque Relais Communautaire (RC) sur son planning hebdomadaire PDF, suppression du repli Tohouès, et mise à jour automatique forcée V2.7.2."
+  "version": "2.7.3",
+  "buildTimestamp": 1796409500000,
+  "buildDate": "04 Décembre 2026 - Arrondissement dynamique RC & Auto-MAJ renforcée (V2.7.3)",
+  "releaseNotes": "Affichage dynamique du département, commune, zone sanitaire et arrondissement réel de chaque Relais Communautaire (RC) sur son planning hebdomadaire PDF, et mise à jour automatique renforcée (désenregistrement SW + purge cache)."
 }
