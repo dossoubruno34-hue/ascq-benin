@@ -1,6 +1,6 @@
 {
-  "version": "2.7.3",
-  "buildTimestamp": 1796409500000,
-  "buildDate": "04 Décembre 2026 - Arrondissement dynamique RC & Auto-MAJ renforcée (V2.7.3)",
-  "releaseNotes": "Affichage dynamique du département, commune, zone sanitaire et arrondissement réel de chaque Relais Communautaire (RC) sur son planning hebdomadaire PDF, et mise à jour automatique renforcée (désenregistrement SW + purge cache)."
+  "version": "2.7.4",
+  "buildTimestamp": 1796416000000,
+  "buildDate": "04 Décembre 2026 - Cloisonnement strict par arrondissement (V2.7.4)",
+  "releaseNotes": "Cloisonnement strict par arrondissement des plannings RC et des fiches de notification (chaque ASCQ ne voit que les données de son propre arrondissement)."
 }

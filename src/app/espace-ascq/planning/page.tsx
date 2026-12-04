@@ -545,15 +545,39 @@ export default function PlanningAscqPage() {
       if (!error && data) {
         planningsList = data;
       } else {
-        // Fallback sans jointure si le schéma relationnel est restreint
-        const { data: fallbackData } = await supabase
+      // Fallback sans jointure si le schéma relationnel est restreint (tout en conservant le filtre strict ASCQ/Arrondissement)
+        let fbQuery = supabase
           .from("plannings_hebdo_relais")
           .select("*")
           .order("semaine_num", { ascending: false })
           .limit(30);
+        if (ascqId && arrId) {
+          fbQuery = fbQuery.or(`ascq_id.eq.${ascqId},arrondissement_id.eq.${arrId}`);
+        } else if (ascqId) {
+          fbQuery = fbQuery.eq("ascq_id", ascqId);
+        }
+        const { data: fallbackData } = await fbQuery;
         if (fallbackData) {
           planningsList = fallbackData;
         }
+      }
+
+      // Cloisonnement strict par arrondissement pour un ASCQ standard (hors Super Admin / Représentant)
+      const isSuperOrCadre =
+        ascqProfile?.role_technique === "SUPER_ADMIN" ||
+        ascqProfile?.role_technique === "ADMINISTRATEUR" ||
+        ascqProfile?.poste === "REPRESENTANT_COMMUNAL" ||
+        ascqProfile?.poste === "REPRESENTANT_DEPARTEMENTAL" ||
+        (ascqProfile?.telephone || "").includes("69031463");
+
+      if (!isSuperOrCadre && ascqId) {
+        const arrIds = [arrId, ascqProfile?.second_arrondissement_id].filter(Boolean);
+        planningsList = planningsList.filter((item: any) => {
+          const itemArr = item.arrondissement_id || item.relais?.arrondissement_id;
+          if (item.ascq_id && item.ascq_id === ascqId) return true;
+          if (arrIds.length > 0 && itemArr && arrIds.includes(itemArr)) return true;
+          return false;
+        });
       }
 
       // Fusion avec les validations enregistrées localement (résilience schema cache)

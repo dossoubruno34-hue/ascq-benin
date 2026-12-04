@@ -549,6 +549,31 @@ export default function MesFichesPage() {
 
       setTerritoryMaps({ dMap, cMap, aMap });
 
+      // Cloisonnement strict par arrondissement pour un ASCQ standard (empêche de voir les fiches d'un autre arrondissement ex: Tohouès vs Dasso)
+      const isCadreOuAdmin =
+        profil?.role_technique === "SUPER_ADMIN" ||
+        profil?.role_technique === "ADMINISTRATEUR" ||
+        profil?.role_technique === "MEMBRE_MINISTERE" ||
+        profil?.role_technique === "PF_CCLS_TP" ||
+        profil?.poste === "REPRESENTANT_COMMUNAL" ||
+        profil?.poste === "REPRESENTANT_DEPARTEMENTAL" ||
+        profil?.poste === "PF_CCLS_TP" ||
+        profil?.poste === "MEMBRE_MINISTERE" ||
+        (profil?.telephone || "").includes("69031463");
+      const ascqArrIds = [profil?.arrondissement_id, profil?.second_arrondissement_id].filter(Boolean);
+
+      const estDansPerimetreAscq = (item: any, mode: "ALR_DEC" | "REG_INV_RAP") => {
+        if (isCadreOuAdmin || !profil?.id) return true;
+        if (mode === "ALR_DEC") {
+          if (item.ascq_superviseur_id === profil.id || item.notificateur_id === profil.id) return true;
+          if (ascqArrIds.length > 0 && item.arrondissement_id && ascqArrIds.includes(item.arrondissement_id)) return true;
+          return false;
+        }
+        if (item.ascq_id === profil.id) return true;
+        if (ascqArrIds.length > 0 && item.arrondissement_id && ascqArrIds.includes(item.arrondissement_id)) return true;
+        return false;
+      };
+
       // 1. Alertes (ALR) avec identité miroir
       const { data: alertesData } = await supabase
         .from("alertes_communautaires")
@@ -557,7 +582,7 @@ export default function MesFichesPage() {
           cas_identite_privee (nom, prenoms, telephone_contact, adresse_domicile)
         `)
         .order("created_at", { ascending: false });
-      setAlertes(alertesData || []);
+      setAlertes((alertesData || []).filter((a: any) => estDansPerimetreAscq(a, "ALR_DEC")));
 
       // 2. Registre (REG) + fusion des lignes locales et validations locales
       const { data: regData } = await supabase
@@ -582,7 +607,7 @@ export default function MesFichesPage() {
           });
         } catch {}
       }
-      setRegistres(regList);
+      setRegistres(regList.filter((r: any) => estDansPerimetreAscq(r, "REG_INV_RAP")));
 
       // 3. Décès (DEC) avec identité miroir
       const { data: decData } = await supabase
@@ -592,21 +617,21 @@ export default function MesFichesPage() {
           deces_identite_privee (nom_defunt, prenoms_defunt, nom_parent, telephone_parent, adresse_domicile)
         `)
         .order("created_at", { ascending: false });
-      setDeces(decData || []);
+      setDeces((decData || []).filter((d: any) => estDansPerimetreAscq(d, "ALR_DEC")));
 
       // 4. Investigations (INV)
       const { data: invData } = await supabase
         .from("investigations_evenements")
         .select("*")
         .order("created_at", { ascending: false });
-      setInvestigations(invData || []);
+      setInvestigations((invData || []).filter((i: any) => estDansPerimetreAscq(i, "REG_INV_RAP")));
 
       // 5. Rapports hebdomadaires (RAP)
       const { data: rapData } = await supabase
         .from("rapports_hebdomadaires")
         .select("*")
         .order("created_at", { ascending: false });
-      setRapports(rapData || []);
+      setRapports((rapData || []).filter((r: any) => estDansPerimetreAscq(r, "REG_INV_RAP")));
 
       // Brouillons locaux
       const drafts = recupererBrouillonsAlertes();
