@@ -525,7 +525,8 @@ export default function PlanningAscqPage() {
         .select(`
           *,
           relais:relais_id (
-            id, nom, prenoms, telephone, village, village_nom
+            id, nom, prenoms, telephone, village, village_nom, arrondissement_id,
+            arrondissements (nom, communes (nom, departements (nom)))
           )
         `)
         .order("semaine_num", { ascending: false })
@@ -887,13 +888,17 @@ export default function PlanningAscqPage() {
     });
 
     const datesSem = getDatesSemaine(p.annee || annee, p.semaine_num || semaine);
+    const rcArrObj: any = rcUser?.arrondissements;
+    const rcDep = p.departement_nom || p.departement || rcArrObj?.communes?.departements?.nom || departement;
+    const rcCom = p.commune_nom || p.commune || rcArrObj?.communes?.nom || commune;
+    const rcArr = p.arrondissement_nom || p.arrondissement || rcArrObj?.nom || arrondissement;
 
     return {
       id: p.id,
-      departement: departement,
-      zoneSanitaire: `${commune} - Zone Sanitaire`,
-      commune: commune,
-      arrondissement: arrondissement,
+      departement: rcDep,
+      zoneSanitaire: `${rcCom} - Zone Sanitaire`,
+      commune: rcCom,
+      arrondissement: rcArr,
       village: village,
       grappe: p.grappe || 1,
       rcName: nomRc,

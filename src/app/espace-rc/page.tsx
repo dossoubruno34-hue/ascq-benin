@@ -364,18 +364,57 @@ export default function EspaceRelaisPage() {
           }
         : null;
 
-      // Récupérer les identifiants clés du Relais (ascq_id, arrondissement_id)
+      // Récupérer les identifiants clés et noms territoriaux exacts du Relais (ascq_id, arrondissement, commune, département)
       if (normalizedData?.user_id) {
         try {
-          const { data: rcRow } = await supabase
-            .from("relais_communautaires")
-            .select("ascq_id, arrondissement_id, village_nom")
-            .eq("user_id", normalizedData.user_id)
-            .maybeSingle();
+          const [{ data: rcRow }, { data: userTerr }] = await Promise.all([
+            supabase
+              .from("relais_communautaires")
+              .select("ascq_id, arrondissement_id, village_nom, grappe, nom_grappe, arrondissements(nom, communes(nom, departements(nom)))")
+              .eq("user_id", normalizedData.user_id)
+              .maybeSingle(),
+            supabase
+              .from("utilisateurs")
+              .select("departement_id, commune_id, arrondissement_id, departements(nom), communes(nom), arrondissements(nom)")
+              .eq("id", normalizedData.user_id)
+              .maybeSingle(),
+          ]);
+
           if (rcRow) {
             if (rcRow.ascq_id) normalizedData.ascq_id = rcRow.ascq_id;
             if (rcRow.village_nom) normalizedData.village_nom = rcRow.village_nom;
+            if (rcRow.grappe) normalizedData.grappe = rcRow.grappe;
+            if (rcRow.nom_grappe) normalizedData.nom_grappe = rcRow.nom_grappe;
             if (rcRow.arrondissement_id) normalizedData.arrondissement_id = rcRow.arrondissement_id;
+            const rcArr: any = rcRow.arrondissements;
+            if (rcArr?.nom) normalizedData.arrondissement_nom = rcArr.nom;
+            if (rcArr?.communes?.nom) normalizedData.commune_nom = rcArr.communes.nom;
+            if (rcArr?.communes?.departements?.nom) normalizedData.departement_nom = rcArr.communes.departements.nom;
+          }
+          if (userTerr) {
+            if (!normalizedData.arrondissement_id && userTerr.arrondissement_id) normalizedData.arrondissement_id = userTerr.arrondissement_id;
+            if (!normalizedData.commune_id && userTerr.commune_id) normalizedData.commune_id = userTerr.commune_id;
+            if (!normalizedData.departement_id && userTerr.departement_id) normalizedData.departement_id = userTerr.departement_id;
+            const uArr: any = userTerr.arrondissements;
+            const uCom: any = userTerr.communes;
+            const uDep: any = userTerr.departements;
+            if (!normalizedData.arrondissement_nom && uArr?.nom) normalizedData.arrondissement_nom = uArr.nom;
+            if (!normalizedData.commune_nom && uCom?.nom) normalizedData.commune_nom = uCom.nom;
+            if (!normalizedData.departement_nom && uDep?.nom) normalizedData.departement_nom = uDep.nom;
+          }
+          // Résolution directe si seul arrondissement_id est connu
+          if (normalizedData.arrondissement_id && (!normalizedData.arrondissement_nom || !normalizedData.commune_nom)) {
+            const { data: arrInfo } = await supabase
+              .from("arrondissements")
+              .select("nom, communes(nom, departements(nom))")
+              .eq("id", normalizedData.arrondissement_id)
+              .maybeSingle();
+            if (arrInfo) {
+              if (!normalizedData.arrondissement_nom && arrInfo.nom) normalizedData.arrondissement_nom = arrInfo.nom;
+              const c: any = arrInfo.communes;
+              if (!normalizedData.commune_nom && c?.nom) normalizedData.commune_nom = c.nom;
+              if (!normalizedData.departement_nom && c?.departements?.nom) normalizedData.departement_nom = c.departements.nom;
+            }
           }
         } catch {}
       }
@@ -670,11 +709,15 @@ export default function EspaceRelaisPage() {
       }
     });
 
+    const depNom = rcData?.departement_nom || rcData?.departement || "Département";
+    const comNom = rcData?.commune_nom || rcData?.commune || "Commune";
+    const arrNom = rcData?.arrondissement_nom || rcData?.arrondissement || "Arrondissement";
+
     return {
-      departement: rcData?.departement_nom || rcData?.departement || "ZOU",
-      zoneSanitaire: `${rcData?.commune_nom || rcData?.commune || "Zone"} - Sanitaire`,
-      commune: rcData?.commune_nom || rcData?.commune || "OUINHI",
-      arrondissement: rcData?.arrondissement_nom || rcData?.arrondissement || "TOHOUÈS",
+      departement: depNom,
+      zoneSanitaire: rcData?.zone_sanitaire_nom || `${comNom} - Zone Sanitaire`,
+      commune: comNom,
+      arrondissement: arrNom,
       village: rcData?.village_nom || "Village",
       grappe: rcData?.grappe || 1,
       rcName: `${rcData?.prenoms || ""} ${rcData?.nom || ""}`.trim() || "Relais Communautaire",
