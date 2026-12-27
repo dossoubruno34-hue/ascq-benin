@@ -63,10 +63,19 @@ const ACTIVITES_OFFICIELLES_CNLSTP = [
 
 const JOURS_ABREV = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"] as const;
 
-// Calcul de la semaine ISO actuelle (1-52)
+// Calcul de la semaine ISO actuelle (1-53)
 function getSemaineActuelle(): number {
   const now = new Date();
   const d = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+  const dayNum = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+  return Math.ceil(((d.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
+}
+
+// Nombre exact de semaines ISO dans une année (52 ou 53 — ex: 2026 a 53 semaines)
+function getNbSemainesAnnee(annee: number): number {
+  const d = new Date(Date.UTC(annee, 11, 28));
   const dayNum = d.getUTCDay() || 7;
   d.setUTCDate(d.getUTCDate() + 4 - dayNum);
   const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
@@ -1393,7 +1402,7 @@ export default function PlanningAscqPage() {
                       onChange={(e) => setSemaine(Number(e.target.value))}
                       className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 font-bold text-[#005c30]"
                     >
-                      {Array.from({ length: 52 }, (_, i) => i + 1).map((s) => (
+                      {Array.from({ length: getNbSemainesAnnee(annee) }, (_, i) => i + 1).map((s) => (
                         <option key={s} value={s}>
                           Semaine {s} {s === getSemaineActuelle() ? "(Actuelle)" : ""}
                         </option>

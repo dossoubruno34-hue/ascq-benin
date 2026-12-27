@@ -1,6 +1,6 @@
 {
-  "version": "2.7.4",
-  "buildTimestamp": 1796416000000,
-  "buildDate": "04 Décembre 2026 - Cloisonnement strict par arrondissement (V2.7.4)",
-  "releaseNotes": "Cloisonnement strict par arrondissement des plannings RC et des fiches de notification (chaque ASCQ ne voit que les données de son propre arrondissement)."
+  "version": "2.7.5",
+  "buildTimestamp": 1798376000000,
+  "buildDate": "27 Décembre 2026 - Semaine 53 (2026) & Transition 2027 (V2.7.5)",
+  "releaseNotes": "Prise en charge complète de la Semaine 53 ISO 2026 (28/12/2026 au 03/01/2027) et transition vers 2027 dans les plannings ASCQ, plannings RC et rapports hebdomadaires PNSC."
 }

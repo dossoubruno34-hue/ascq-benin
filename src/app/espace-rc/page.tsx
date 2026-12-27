@@ -129,6 +129,14 @@ function getSemaineActuelle() {
   return { annee: d.getUTCFullYear(), semaine };
 }
 
+function getNbSemainesAnnee(annee: number): number {
+  const d = new Date(Date.UTC(annee, 11, 28));
+  const dayNum = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+  return Math.ceil(((d.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
+}
+
 export default function EspaceRelaisPage() {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<"fiches" | "planning" | "notifications" | "compte">("fiches");
@@ -188,7 +196,7 @@ export default function EspaceRelaisPage() {
 
   // Reconduire le planning de la semaine précédente
   const handleReconduireSemainePrecedente = async () => {
-    const semPrecedente = semaineChoisie > 1 ? semaineChoisie - 1 : 52;
+    const semPrecedente = semaineChoisie > 1 ? semaineChoisie - 1 : getNbSemainesAnnee(anneeChoisie - 1);
     const anneePrecedente = semaineChoisie > 1 ? anneeChoisie : anneeChoisie - 1;
     setPlanningSaving(true);
     setPlanningMsg(null);
@@ -1337,7 +1345,7 @@ export default function EspaceRelaisPage() {
                       onChange={(e) => setSemaineChoisie(Number(e.target.value))}
                       className="bg-white px-2 py-1 rounded-lg border border-slate-200 font-extrabold text-[#005c30] text-xs"
                     >
-                      {Array.from({ length: 52 }, (_, i) => i + 1).map((s) => (
+                      {Array.from({ length: getNbSemainesAnnee(anneeChoisie) }, (_, i) => i + 1).map((s) => (
                         <option key={s} value={s}>
                           S{s} {s === semInit.semaine ? "(Actuelle)" : ""}
                         </option>
@@ -1792,7 +1800,7 @@ export default function EspaceRelaisPage() {
                         title="Reconduire le planning de la semaine précédente"
                       >
                         <RefreshCw className="w-3.5 h-3.5" />
-                        <span>Reconduire S{semaineChoisie > 1 ? semaineChoisie - 1 : 52}</span>
+                        <span>Reconduire S{semaineChoisie > 1 ? semaineChoisie - 1 : getNbSemainesAnnee(anneeChoisie - 1)}</span>
                       </button>
 
                       <div className="text-right pl-2 border-l border-slate-200">
