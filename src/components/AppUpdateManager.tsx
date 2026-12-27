@@ -174,38 +174,34 @@ export default function AppUpdateManager() {
     }
   }, [swRegistration, appliquerMiseAJour]);
 
-  // 3. Enregistrement initial du Service Worker et écouteurs d'événements
+  // 3. Enregistrement initial du Service Worker
   useEffect(() => {
     if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
 
     let refreshing = false;
-    navigator.serviceWorker.addEventListener("controllerchange", () => {
+    const onControllerChange = () => {
       if (!refreshing) {
         refreshing = true;
         window.location.reload();
       }
-    });
+    };
+    navigator.serviceWorker.addEventListener("controllerchange", onControllerChange);
 
-    navigator.serviceWorker.register("/sw.js")
+    navigator.serviceWorker
+      .register("/sw.js")
       .then((registration) => {
         setSwRegistration(registration);
 
-        // Si une mise à jour est déjà en attente d'activation
-        if (registration.waiting) {
-          setUpdateAvailable(true);
-          if (navigator.onLine) {
-            registration.waiting.postMessage({ type: "SKIP_WAITING" });
-          }
+        if (registration.waiting && navigator.onLine) {
+          registration.waiting.postMessage({ type: "SKIP_WAITING" });
         }
 
-        // Détection de nouveau worker installé
         registration.addEventListener("updatefound", () => {
           const newWorker = registration.installing;
           if (!newWorker) return;
 
           newWorker.addEventListener("statechange", () => {
             if (newWorker.state === "installed" && navigator.serviceWorker.controller) {
-              // Une nouvelle version a été téléchargée en arrière-plan
               setUpdateAvailable(true);
               if (navigator.onLine) {
                 newWorker.postMessage({ type: "SKIP_WAITING" });
@@ -214,7 +210,6 @@ export default function AppUpdateManager() {
           });
         });
 
-        // Vérification périodique discrète
         if (navigator.onLine) {
           registration.update().catch(() => {});
         }
@@ -223,38 +218,44 @@ export default function AppUpdateManager() {
         console.warn("Service Worker registration:", error);
       });
 
-    // ⚡ VÉRIFICATION IMMÉDIATE AU CHARGEMENT DE LA PAGE
-    if (navigator.onLine) {
-      verifierNouvelleVersion(false);
-    }
+    return () => {
+      navigator.serviceWorker.removeEventListener("controllerchange", onControllerChange);
+    };
+  }, []);
 
-    // Écouter l'événement global pour déclencher la vérification depuis n'importe où
+  // 4. Vérification automatique immédiate dès qu'une connexion est trouvée (chargement, retour réseau, focus, visibilité mobile, polling 45s)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    const verifierSiEnLigne = () => {
+      if (navigator.onLine) {
+        verifierNouvelleVersion(false);
+      }
+    };
+
+    verifierSiEnLigne();
+
     const handleCustomCheck = () => {
       verifierNouvelleVersion(true);
     };
-
-    window.addEventListener("verifier-maj-app", handleCustomCheck);
-
-    // Vérifier également au retour sur l'onglet
-    const handleFocus = () => {
-      if (navigator.onLine) {
-        verifierNouvelleVersion(false);
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") {
+        verifierSiEnLigne();
       }
     };
-    window.addEventListener("focus", handleFocus);
-    window.addEventListener("online", handleFocus);
 
-    // Polling toutes les 2 minutes si connecté
-    const interval = setInterval(() => {
-      if (navigator.onLine) {
-        verifierNouvelleVersion(false);
-      }
-    }, 120000);
+    window.addEventListener("verifier-maj-app", handleCustomCheck);
+    window.addEventListener("focus", verifierSiEnLigne);
+    window.addEventListener("online", verifierSiEnLigne);
+    document.addEventListener("visibilitychange", handleVisibility);
+
+    const interval = setInterval(verifierSiEnLigne, 45000);
 
     return () => {
       window.removeEventListener("verifier-maj-app", handleCustomCheck);
-      window.removeEventListener("focus", handleFocus);
-      window.removeEventListener("online", handleFocus);
+      window.removeEventListener("focus", verifierSiEnLigne);
+      window.removeEventListener("online", verifierSiEnLigne);
+      document.removeEventListener("visibilitychange", handleVisibility);
       clearInterval(interval);
     };
   }, [verifierNouvelleVersion]);
